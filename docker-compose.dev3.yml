@@ -1,0 +1,54 @@
+# =============================================================================
+#  GEODASH — docker-compose.dev3.yml
+#  Capa 3: FRONTEND
+#  Servicios: Nginx (proxy inverso) + Frontend (archivos estáticos del juego)
+#
+#  Levantar tercero (después de dev1 y dev2):
+#    docker compose -f docker-compose.dev3.yml up -d
+#
+#  Juego disponible en: http://localhost
+# =============================================================================
+
+networks:
+  geodash_net:
+    external: true   # Misma red que dev1 y dev2 — así Nginx
+                     # puede hacer proxy al backend
+
+services:
+
+  # ---------------------------------------------------------------------------
+  # FRONTEND — Archivos estáticos del juego
+  # Sirve: index.html, game.js, style.css
+  # En dev los archivos se montan como volumen (hot-reload)
+  # ---------------------------------------------------------------------------
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.dev
+    container_name: geodash_frontend_dev
+    expose:
+      - "80"           # Solo accesible desde Nginx, no desde el host
+    networks:
+      - geodash_net
+    volumes:
+      - ./frontend:/usr/share/nginx/html:ro   # Edita y refresca el browser
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # NGINX — Punto de entrada único
+  # Puerto 80 → reparte el tráfico:
+  #   /api/*  → backend (geodash_backend_dev:3000)
+  #   /*      → frontend (geodash_frontend_dev:80)
+  # ---------------------------------------------------------------------------
+  nginx:
+    image: nginx:1.25-alpine
+    container_name: geodash_nginx_dev
+    ports:
+      - "80:80"        # Único puerto expuesto al browser
+    volumes:
+      - ./nginx/nginx.dev.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - frontend
+    networks:
+      - geodash_net
+    restart: unless-stopped

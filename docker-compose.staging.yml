@@ -1,0 +1,311 @@
+# =============================================================================
+#  GEODASH — docker-compose.staging.yml
+#  Entorno: STAGING (pre-producción)
+#  Objetivo: validar la app en condiciones cercanas a prod antes de desplegar
+#  Arrancar: docker-compose -f docker-compose.staging.yml up --build
+# =============================================================================
+#
+#  Diferencias clave vs dev:
+#    - Dos redes separadas (public_net / private_net) → simula VPC de AWS
+#    - Backend con 2 réplicas (sin container_name fijo)
+#    - Prometheus + Loki + Grafana activos para observabilidad
+#    - Sin Kafka (no se necesita bus de eventos en staging)
+#    - Adminer presente pero solo accesible desde private_net (via Nginx)
+#    - Variables de entorno desde .env.staging
+#    - RustFS sin puerto expuesto al host
+#
+#  Diferencias clave vs prod:
+#    - Sin Kafka ni ZooKeeper
+#    - Sin Node Exporter ni cAdvisor
+#    - Sin alertas configuradas en Grafana
+#    - Adminer sigue presente (útil para QA)
+#
+# =============================================================================
+
+networks:
+  public_net:
+    driver: bridge
+    # Frontend y Nginx: accesibles desde el exterior
+  private_net:
+    driver: bridge
+    internal: false   # false para que el backend pueda hacer npm install en build
+    # Backend, DB, Redis, RustFS: solo accesibles internamente
+
+volumes:
+  postgres_data_stg:
+  redis_data_stg:
+  rustfs_data_stg:
+  prometheus_data_stg:
+  loki_data_stg:
+  grafana_data_stg:
+
+services:
+
+  # ---------------------------------------------------------------------------
+  # NGINX — Load Balancer + Reverse Proxy
+  # Único punto de entrada. Balancea entre las réplicas de backend.
+  # Equivalente AWS: ALB
+  # ---------------------------------------------------------------------------
+  nginx:
+    image: nginx:1.25-alpine
+    container_name: geodash_nginx_stg
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.staging.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - frontend
+      - backend
+    networks:
+      - public_net
+      - private_net
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ---------------------------------------------------------------------------
+  # FRONTEND — Archivos estáticos
+  # En staging sirve los mismos assets que prod (build de producción)
+  # ---------------------------------------------------------------------------
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: geodash_frontend_stg
+    environment:
+      - API_URL=http://nginx/api
+    expose:
+      - "80"
+    networks:
+      - public_net
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # BACKEND — 2 réplicas para probar balanceo de carga
+  # Equivalente AWS: EC2 Auto Scaling Group con 2 instancias
+  # Sin container_name fijo → permite múltiples instancias
+  # ---------------------------------------------------------------------------
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    env_file:
+      - .env.staging
+    environment:
+      - DB_HOST=db
+      - DB_PORT=5432
+      - REDIS_URL=redis://redis:6379
+      - RUSTFS_ENDPOINT=http://rustfs:9000
+      - PORT=3000
+      - NODE_ENV=staging
+    expose:
+      - "3000"
+    networks:
+      - private_net
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    deploy:
+      replicas: 2                     # 2 instancias para probar el LB
+      restart_policy:
+        condition: on-failure
+        max_attempts: 3
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # POSTGRESQL
+  # Equivalente AWS: RDS Multi-AZ (aquí simulado con 1 instancia)
+  # ---------------------------------------------------------------------------
+  db:
+    image: postgres:16-alpine
+    container_name: geodash_db_stg
+    env_file:
+      - .env.staging
+    expose:
+      - "5432"
+    networks:
+      - private_net
+    volumes:
+      - postgres_data_stg:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # ---------------------------------------------------------------------------
+  # REDIS — Ranking + sesiones
+  # Equivalente AWS: ElastiCache
+  # ---------------------------------------------------------------------------
+  redis:
+    image: redis:7-alpine
+    container_name: geodash_redis_stg
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    expose:
+      - "6379"
+    networks:
+      - private_net
+    volumes:
+      - redis_data_stg:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ---------------------------------------------------------------------------
+  # RUSTFS — Almacenamiento S3
+  # En staging no se expone el puerto al host (solo accesible via API interna)
+  # Equivalente AWS: S3
+  # ---------------------------------------------------------------------------
+  rustfs:
+    image: rustfs/rustfs:latest
+    container_name: geodash_rustfs_stg
+    env_file:
+      - .env.staging
+    environment:
+      - RUSTFS_VOLUMES=/data
+    expose:
+      - "9000"
+      - "9001"
+    networks:
+      - private_net
+    volumes:
+      - rustfs_data_stg:/data
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # ADMINER — Solo para el equipo de QA en staging
+  # NO exponer en prod
+  # ---------------------------------------------------------------------------
+  adminer:
+    image: adminer:4.8.1
+    container_name: geodash_adminer_stg
+    ports:
+      - "8080:8080"          # Accesible desde el host para QA
+    networks:
+      - private_net
+    depends_on:
+      - db
+    environment:
+      - ADMINER_DEFAULT_SERVER=db
+      - ADMINER_DESIGN=flat
+    restart: unless-stopped
+
+  # ===========================================================================
+  # STACK DE OBSERVABILIDAD (staging + prod)
+  # ===========================================================================
+
+  # ---------------------------------------------------------------------------
+  # PROMETHEUS — Recolector de métricas
+  # Scrapeará: backend (/metrics), Redis, Nginx
+  # Equivalente AWS: CloudWatch (métricas)
+  # ---------------------------------------------------------------------------
+  prometheus:
+    image: prom/prometheus:v2.51.0
+    container_name: geodash_prometheus_stg
+    ports:
+      - "9090:9090"          # UI de Prometheus (solo en staging)
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data_stg:/prometheus
+    networks:
+      - private_net
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=7d"
+      - "--web.enable-lifecycle"
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # LOKI — Agregador de logs (como CloudWatch Logs o ELK)
+  # Los logs de todos los contenedores se envían aquí via promtail o Docker driver
+  # Equivalente AWS: CloudWatch Logs
+  # ---------------------------------------------------------------------------
+  loki:
+    image: grafana/loki:2.9.4
+    container_name: geodash_loki_stg
+    expose:
+      - "3100"
+    networks:
+      - private_net
+    volumes:
+      - ./loki/loki.yml:/etc/loki/local-config.yaml:ro
+      - loki_data_stg:/loki
+    command: -config.file=/etc/loki/local-config.yaml
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # PROMTAIL — Agente que envía los logs de Docker a Loki
+  # Lee los logs de /var/log/docker y los etiqueta por contenedor
+  # ---------------------------------------------------------------------------
+  promtail:
+    image: grafana/promtail:2.9.4
+    container_name: geodash_promtail_stg
+    volumes:
+      - ./loki/promtail.yml:/etc/promtail/config.yml:ro
+      - /var/log:/var/log:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+    networks:
+      - private_net
+    depends_on:
+      - loki
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # GRAFANA — Dashboards de métricas y logs
+  # Data sources: Prometheus (métricas) + Loki (logs)
+  # Equivalente AWS: CloudWatch Dashboards
+  # Acceso: http://localhost:3001 (admin / geodash_grafana)
+  # ---------------------------------------------------------------------------
+  grafana:
+    image: grafana/grafana:10.4.0
+    container_name: geodash_grafana_stg
+    ports:
+      - "3001:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=geodash_grafana
+      - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_SERVER_ROOT_URL=http://localhost:3001
+    volumes:
+      - grafana_data_stg:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+    networks:
+      - private_net
+    depends_on:
+      - prometheus
+      - loki
+    restart: unless-stopped
+
+# =============================================================================
+#  COMANDOS ÚTILES EN STAGING
+# =============================================================================
+#
+#  Levantar todo:
+#    docker-compose -f docker-compose.staging.yml up --build
+#
+#  Ver cuántas réplicas de backend hay corriendo:
+#    docker-compose -f docker-compose.staging.yml ps backend
+#
+#  Escalar backend manualmente:
+#    docker-compose -f docker-compose.staging.yml up --scale backend=3 -d
+#
+#  URLs:
+#    Juego:       http://localhost
+#    API:         http://localhost/api
+#    Adminer:     http://localhost:8080
+#    Prometheus:  http://localhost:9090
+#    Grafana:     http://localhost:3001  (admin / geodash_grafana)
+#
+# =============================================================================

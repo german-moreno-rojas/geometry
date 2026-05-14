@@ -1,0 +1,30 @@
+# backend/Dockerfile.worker
+# Imagen para el WORKER de Kafka (solo producción)
+#
+# El worker es un proceso separado del servidor HTTP.
+# Escucha el topic "game-events" en Kafka y:
+#   1. Actualiza el ranking en Redis (Sorted Set ZADD)
+#   2. Guarda el historial de partidas en PostgreSQL
+#
+# Por qué separado del backend principal?
+# → Si el backend está bajo mucha carga de peticiones HTTP,
+#   el worker sigue procesando eventos sin interferir.
+#   Además, se puede escalar de forma independiente.
+
+FROM node:20-alpine AS deps
+WORKDIR /app
+COPY package.json package-lock.json* ./
+RUN npm ci --omit=dev
+
+FROM node:20-alpine
+WORKDIR /app
+COPY --from=deps /app/node_modules ./node_modules
+COPY package.json ./
+COPY src/ ./src/
+
+# El worker no expone ningún puerto HTTP (no es un servidor web)
+
+USER node
+
+# Punto de entrada diferente al backend principal
+CMD ["node", "src/worker.js"]

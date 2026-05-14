@@ -1,0 +1,113 @@
+# prometheus/alerts.yml
+# Reglas de alerta para producción
+# Prometheus evalúa estas reglas cada 15s (evaluation_interval en prometheus.yml)
+# Cuando una condición se cumple durante el tiempo "for", dispara la alerta
+# Alertmanager la recibe y envía la notificación (Slack, email, etc.)
+
+groups:
+
+  # ── Alertas del Backend ───────────────────────────────────────────────────
+  - name: backend
+    rules:
+
+      # El backend no responde al scrape de Prometheus
+      - alert: BackendDown
+        expr: up{job="geodash-backend"} == 0
+        for: 30s          # Espera 30s para evitar falsos positivos por reinicios
+        labels:
+          severity: critical
+        annotations:
+          summary: "Backend de GeoDash caído"
+          description: "La instancia {{ $labels.instance }} no responde desde hace más de 30 segundos."
+
+      # El p95 de latencia de la API supera 1 segundo
+      # Significa que el 5% más lento de las peticiones tarda más de 1s
+      - alert: HighAPILatency
+        expr: >
+          histogram_quantile(0.95,
+            rate(http_request_duration_seconds_bucket{job="geodash-backend"}[5m])
+          ) > 1
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Latencia alta en la API de GeoDash"
+          description: "El p95 de latencia está en {{ $value | humanizeDuration }}. Revisar si hay consultas lentas a PostgreSQL."
+
+      # Tasa de errores HTTP 5xx superior al 5% en los últimos 5 minutos
+      - alert: HighErrorRate
+        expr: >
+          rate(http_requests_total{job="geodash-backend", status=~"5.."}[5m])
+          /
+          rate(http_requests_total{job="geodash-backend"}[5m])
+          > 0.05
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Alta tasa de errores en el backend"
+          description: "{{ $value | humanizePercentage }} de las peticiones están fallando con 5xx."
+
+  # ── Alertas de Redis ───────────────────────────────────────────────────────
+  - name: redis
+    rules:
+
+      # Redis usando más del 85% de su memoria máxima
+      # Con maxmemory 512mb en prod, la alerta salta a los ~435MB
+      - alert: RedisMemoryHigh
+        expr: >
+          redis_memory_used_bytes
+          /
+          redis_memory_max_bytes
+          > 0.85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Redis con memoria alta"
+          description: "Redis está usando el {{ $value | humanizePercentage }} de su memoria máxima. Considerar aumentar maxmemory o revisar si hay datos sin expirar."
+
+  # ── Alertas del Host (Node Exporter) ──────────────────────────────────────
+  - name: host
+    rules:
+
+      # CPU del host por encima del 80% durante 5 minutos
+      - alert: HighCPU
+        expr: >
+          100 - (avg by(instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100)
+          > 80
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "CPU alta en el host"
+          description: "El host {{ $labels.instance }} lleva 5 minutos con CPU al {{ $value | humanize }}%. Considerar escalar el backend."
+
+      # Disco con menos del 15% libre
+      - alert: LowDiskSpace
+        expr: >
+          (node_filesystem_avail_bytes{mountpoint="/"}
+          /
+          node_filesystem_size_bytes{mountpoint="/"})
+          < 0.15
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Poco espacio en disco"
+          description: "Quedan {{ $value | humanizePercentage }} de espacio libre en /. Revisar volúmenes Docker (postgres, rustfs)."
+
+  # ── Alertas de PostgreSQL ──────────────────────────────────────────────────
+  - name: postgres
+    rules:
+
+      # PostgreSQL no disponible
+      # pg_up es una métrica que expone postgres_exporter (opcional, para el futuro)
+      - alert: PostgresDown
+        expr: pg_up == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "PostgreSQL caído"
+          description: "La base de datos PostgreSQL no responde. El registro de usuarios y el historial de partidas están inaccesibles."

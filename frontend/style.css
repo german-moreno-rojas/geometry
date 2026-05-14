@@ -1,0 +1,102 @@
+@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&display=swap');
+
+*{
+  margin:0;
+  padding:0;
+  box-sizing:border-box;
+}
+
+body{
+  background:#000;
+  min-height:100vh;
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  overflow:hidden;
+  font-family:'Orbitron', sans-serif;
+}
+
+#wrapper{
+  width:900px;
+}
+
+#header{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  margin-bottom:10px;
+}
+
+#title{
+  color:white;
+  font-size:22px;
+  font-weight:900;
+  letter-spacing:4px;
+  text-shadow:0 0 10px white;
+}
+
+#stats{
+  color:#aaa;
+  font-size:13px;
+}
+
+#stats span{
+  color:white;
+}
+
+canvas{
+  width:100%;
+  background:black;
+  border:2px solid #222;
+  border-radius:10px;
+  display:block;
+}
+
+#footer{
+  margin-top:10px;
+  display:flex;
+  align-items:center;
+  gap:15px;
+}
+
+#progress-wrap{
+  flex:1;
+  height:10px;
+  background:#222;
+  border-radius:20px;
+  overflow:hidden;
+}
+
+#progress-bar{
+  width:0%;
+  height:100%;
+  background:#00ffff;
+}
+
+#percent{
+  color:white;
+  width:50px;
+}
+
+#mute-btn{
+  padding:5px 10px;
+  border:none;
+  background:#111;
+  color:white;
+  cursor:pointer;
+  border-radius:5px;
+}
+
+#message{
+  margin-top:15px;
+  color:#888;
+  text-align:center;
+  font-size:14px;
+}
+
+/* Footer extendido con botones de navegación */
+#footer {
+  flex-wrap: nowrap;
+  gap: 8px;
+  align-items: center;
+}

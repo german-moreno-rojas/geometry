@@ -1,0 +1,50 @@
+# loki/promtail.yml
+# Promtail es el "agente recolector" de logs.
+# Corre como contenedor, lee los archivos de log que Docker genera
+# por cada contenedor, y los reenvía a Loki etiquetados.
+#
+# Flujo:  Contenedor Docker → archivo .log en disco → Promtail → Loki → Grafana
+
+server:
+  http_listen_port: 9080
+  grpc_listen_port: 0
+
+# Guarda la posición de lectura de cada archivo para no releer logs al reiniciar
+positions:
+  filename: /tmp/positions.yaml
+
+# A dónde enviar los logs
+clients:
+  - url: http://loki:3100/loki/api/v1/push
+
+scrape_configs:
+  - job_name: docker-containers
+    # Lee directamente los archivos de log de Docker en el host.
+    # El volumen en docker-compose monta /var/lib/docker/containers al contenedor.
+    static_configs:
+      - targets:
+          - localhost
+        labels:
+          job: docker
+          __path__: /var/lib/docker/containers/*/*-json.log
+
+    pipeline_stages:
+      # 1. Los logs de Docker vienen en JSON con campos: log, stream, time
+      - json:
+          expressions:
+            output: log        # el texto real del log
+            stream: stream     # stdout o stderr
+            time:   time       # timestamp del contenedor
+
+      # 2. Asignar la etiqueta "stream" (stdout/stderr) para filtrar en Grafana
+      - labels:
+          stream:
+
+      # 3. Usar el timestamp original del contenedor (no el de ingesta)
+      - timestamp:
+          source: time
+          format: RFC3339Nano
+
+      # 4. El campo "output" es el texto final que aparece en Grafana
+      - output:
+          source: output

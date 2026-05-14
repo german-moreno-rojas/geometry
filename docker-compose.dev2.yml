@@ -1,0 +1,61 @@
+# =============================================================================
+#  GEODASH — docker-compose.dev2.yml
+#  Capa 2: APLICACIÓN
+#  Servicios: Backend Node.js (Express + API REST)
+#
+#  Levantar segundo (después de dev1):
+#    docker compose -f docker-compose.dev2.yml up -d
+# =============================================================================
+
+networks:
+  geodash_net:
+    external: true   # Misma red que dev1 y dev3 — así el backend
+                     # puede hablar con db, redis y rustfs
+
+services:
+
+  # ---------------------------------------------------------------------------
+  # BACKEND — Node.js + Express
+  # Endpoints disponibles:
+  #   POST /api/auth/register   → registro de usuario
+  #   POST /api/auth/login      → login, devuelve JWT
+  #   POST /api/scores          → guardar puntuación (requiere JWT)
+  #   GET  /api/ranking         → top 10 desde Redis
+  #   GET  /api/shop/skins      → listar skins disponibles
+  #   POST /api/shop/purchase   → comprar skin (requiere JWT)
+  #   GET  /api/health          → health check
+  # ---------------------------------------------------------------------------
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.dev
+    container_name: geodash_backend_dev
+    environment:
+      # Postgres — usa el nombre del contenedor como host
+      # porque están en la misma red geodash_net
+      - DB_HOST=geodash_db_dev
+      - DB_PORT=5432
+      - DB_NAME=geodash
+      - DB_USER=geodash_user
+      - DB_PASSWORD=geodash_pass
+      # Redis
+      - REDIS_URL=redis://geodash_redis_dev:6379
+      # JWT
+      - JWT_SECRET=dev_secret_no_usar_en_prod
+      - JWT_EXPIRES_IN=7d
+      # RustFS
+      - RUSTFS_ENDPOINT=http://geodash_rustfs_dev:9000
+      - RUSTFS_ACCESS_KEY=admin
+      - RUSTFS_SECRET_KEY=password123
+      - RUSTFS_BUCKET=geodash-assets
+      # App
+      - PORT=3000
+      - NODE_ENV=development
+    ports:
+      - "3000:3000"        # Expuesto para poder probar la API directamente
+    networks:
+      - geodash_net
+    volumes:
+      - ./backend/src:/app/src        # Hot-reload con nodemon
+      - /app/node_modules
+    restart: unless-stopped

@@ -1,0 +1,21 @@
+# frontend/Dockerfile.dev
+# Imagen para DESARROLLO
+#
+# Diferencia clave vs Dockerfile prod:
+#   Los archivos NO se copian dentro de la imagen.
+#   En su lugar, docker-compose.dev.yml los monta como volumen:
+#
+#     volumes:
+#       - ./frontend:/usr/share/nginx/html:ro
+#
+# Esto significa que si editas index.html, game.js o style.css
+# y refrescas el browser, ves los cambios AL INSTANTE
+# sin necesidad de reconstruir la imagen Docker.
+#
+# El :ro al final del volumen = read-only (el contenedor no puede
+# modificar tus archivos locales, solo leerlos).
+
+FROM nginx:1.25-alpine
+
+# No hay COPY aquí — los archivos vienen del volumen montado
+EXPOSE 80

@@ -1,0 +1,28 @@
+# grafana/provisioning/dashboards.yml
+#
+# Este archivo NO es un dashboard — es el "cargador".
+# Le dice a Grafana que busque archivos .json en la carpeta
+# /etc/grafana/provisioning/dashboards/ (dentro del contenedor).
+#
+# Esa carpeta corresponde a ./grafana/provisioning/dashboards/ en tu disco,
+# montada como volumen en docker-compose:
+#   - ./grafana/provisioning:/etc/grafana/provisioning:ro
+#
+# Cada archivo .json que pongas en esa carpeta aparece automáticamente
+# en Grafana bajo la carpeta "GeoDash" al arrancar.
+# No hace falta entrar a la UI ni importar nada manualmente.
+
+apiVersion: 1
+
+providers:
+  - name:            GeoDash
+    orgId:           1
+    folder:          GeoDash         # Carpeta donde aparecen en la UI de Grafana
+    type:            file
+    disableDeletion: false           # Permite borrar dashboards desde la UI
+    editable:        true            # Permite editarlos desde la UI
+    updateIntervalSeconds: 30        # Revisa cambios en los JSON cada 30s
+    allowUiUpdates: true
+    options:
+      path: /etc/grafana/provisioning/dashboards
+      foldersFromFilesStructure: false

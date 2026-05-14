@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Geometry Dash — Acceso</title>
+  <link rel="stylesheet" href="style.css"/>
+  <style>
+    /* ── Contenedor de la tarjeta ── */
+    .auth-card {
+      width: 420px;
+      background: #0d0d0d;
+      border: 1px solid #222;
+      border-radius: 14px;
+      padding: 36px 40px;
+      box-shadow: 0 0 40px #ff2d7522;
+    }
+
+    .auth-title {
+      font-size: 22px;
+      font-weight: 900;
+      letter-spacing: 4px;
+      color: #fff;
+      text-align: center;
+      text-shadow: 0 0 14px #ff2d75;
+      margin-bottom: 6px;
+    }
+
+    .auth-subtitle {
+      font-size: 10px;
+      letter-spacing: 3px;
+      color: #ffffff44;
+      text-align: center;
+      margin-bottom: 28px;
+    }
+
+    /* ── Pestañas LOGIN / REGISTER ── */
+    .tabs {
+      display: flex;
+      margin-bottom: 28px;
+      border-bottom: 1px solid #222;
+    }
+
+    .tab {
+      flex: 1;
+      padding: 10px;
+      text-align: center;
+      font-size: 11px;
+      letter-spacing: 2px;
+      color: #555;
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+      transition: color 0.2s, border-color 0.2s;
+    }
+
+    .tab.active {
+      color: #ff2d75;
+      border-bottom-color: #ff2d75;
+    }
+
+    /* ── Formularios ── */
+    .form-section { display: none; }
+    .form-section.active { display: block; }
+
+    .field {
+      margin-bottom: 18px;
+    }
+
+    .field label {
+      display: block;
+      font-size: 9px;
+      letter-spacing: 2px;
+      color: #888;
+      margin-bottom: 6px;
+    }
+
+    .field input {
+      width: 100%;
+      padding: 10px 14px;
+      background: #111;
+      border: 1px solid #333;
+      border-radius: 6px;
+      color: #fff;
+      font-family: 'Orbitron', sans-serif;
+      font-size: 12px;
+      outline: none;
+      box-sizing: border-box;
+      transition: border-color 0.2s;
+    }
+
+    .field input:focus {
+      border-color: #ff2d75;
+      box-shadow: 0 0 8px #ff2d7533;
+    }
+
+    /* ── Botón principal ── */
+    .btn-primary {
+      width: 100%;
+      padding: 12px;
+      background: transparent;
+      border: 2px solid #ff2d75;
+      border-radius: 8px;
+      color: #ff2d75;
+      font-family: 'Orbitron', sans-serif;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 3px;
+      cursor: pointer;
+      transition: background 0.2s, color 0.2s, box-shadow 0.2s;
+      margin-top: 6px;
+    }
+
+    .btn-primary:hover {
+      background: #ff2d75;
+      color: #000;
+      box-shadow: 0 0 20px #ff2d7566;
+    }
+
+    .btn-primary:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    /* ── Mensaje de error / éxito ── */
+    .auth-msg {
+      margin-top: 16px;
+      padding: 10px 14px;
+      border-radius: 6px;
+      font-size: 11px;
+      letter-spacing: 1px;
+      text-align: center;
+      display: none;
+    }
+
+    .auth-msg.error {
+      display: block;
+      background: #2a0000;
+      border: 1px solid #ff2d75;
+      color: #ff2d75;
+    }
+
+    .auth-msg.success {
+      display: block;
+      background: #002a00;
+      border: 1px solid #39ff14;
+      color: #39ff14;
+    }
+
+    /* ── Link entre pestañas ── */
+    .switch-hint {
+      margin-top: 20px;
+      text-align: center;
+      font-size: 10px;
+      color: #444;
+    }
+
+    .switch-hint span {
+      color: #ff2d75;
+      cursor: pointer;
+      text-decoration: underline;
+    }
+  </style>
+</head>
+<body>
+
+<div class="auth-card">
+
+  <div class="auth-title">GEOMETRY DASH</div>
+  <div class="auth-subtitle">ACCESO AL JUEGO</div>
+
+  <!-- Pestañas -->
+  <div class="tabs">
+    <div class="tab active" id="tab-login"    onclick="switchTab('login')">LOGIN</div>
+    <div class="tab"        id="tab-register" onclick="switchTab('register')">REGISTER</div>
+  </div>
+
+  <!-- ── Formulario LOGIN ── -->
+  <div class="form-section active" id="section-login">
+    <div class="field">
+      <label>USUARIO</label>
+      <input type="text" id="login-username" placeholder="tu_nombre" autocomplete="username"/>
+    </div>
+    <div class="field">
+      <label>CONTRASEÑA</label>
+      <input type="password" id="login-password" placeholder="••••••••" autocomplete="current-password"/>
+    </div>
+    <button class="btn-primary" id="btn-login" onclick="doLogin()">ENTRAR</button>
+    <div class="auth-msg" id="login-msg"></div>
+    <div class="switch-hint">
+      ¿No tienes cuenta? <span onclick="switchTab('register')">Regístrate aquí</span>
+    </div>
+  </div>
+
+  <!-- ── Formulario REGISTER ── -->
+  <div class="form-section" id="section-register">
+    <div class="field">
+      <label>USUARIO</label>
+      <input type="text" id="reg-username" placeholder="elige_un_nombre" autocomplete="username"/>
+    </div>
+    <div class="field">
+      <label>CONTRASEÑA</label>
+      <input type="password" id="reg-password" placeholder="••••••••" autocomplete="new-password"/>
+    </div>
+    <div class="field">
+      <label>CONFIRMAR CONTRASEÑA</label>
+      <input type="password" id="reg-confirm" placeholder="••••••••" autocomplete="new-password"/>
+    </div>
+    <button class="btn-primary" id="btn-register" onclick="doRegister()">CREAR CUENTA</button>
+    <div class="auth-msg" id="register-msg"></div>
+    <div class="switch-hint">
+      ¿Ya tienes cuenta? <span onclick="switchTab('login')">Inicia sesión</span>
+    </div>
+  </div>
+
+</div>
+
+<script src="login.js"></script>
+</body>
+</html>

@@ -1,0 +1,25 @@
+# backend/Dockerfile.dev
+# Imagen para DESARROLLO con hot-reload
+# Diferencia clave vs Dockerfile prod:
+#   - Instala TODAS las deps incluyendo nodemon (devDependencies)
+#   - El CMD usa nodemon en lugar de node
+#   - El código fuente se monta como volumen (no se copia al build)
+#     así que cambiar un archivo .js reinicia el servidor automáticamente
+#   - No usa multi-stage (no importa el tamaño en dev)
+
+FROM node:20-alpine
+WORKDIR /app
+
+# Instalar todas las dependencias (incluyendo devDependencies como nodemon)
+COPY package.json package-lock.json* ./
+RUN npm install
+
+# El código NO se copia aquí — se monta como volumen en docker-compose.dev.yml:
+#   volumes:
+#     - ./backend/src:/app/src
+# Esto permite que nodemon detecte cambios sin reconstruir la imagen.
+
+EXPOSE 3000
+
+# nodemon vigila la carpeta src/ y reinicia el proceso al detectar cambios
+CMD ["npx", "nodemon", "--watch", "src", "--ext", "js,json", "src/index.js"]

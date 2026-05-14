@@ -1,0 +1,136 @@
+{
+  "__inputs": [],
+  "__requires": [
+    { "type": "grafana", "id": "grafana", "name": "Grafana", "version": "10.0.0" },
+    { "type": "datasource", "id": "loki", "name": "Loki", "version": "1.0.0" }
+  ],
+  "annotations": { "list": [] },
+  "editable": true,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "panels": [
+
+    {
+      "type": "stat",
+      "title": "Errores en los últimos 15m",
+      "id": 1,
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
+      "datasource": { "type": "loki", "uid": "loki" },
+      "options": { "reduceOptions": { "calcs": ["sum"] }, "colorMode": "background", "graphMode": "none" },
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": 0 }, { "color": "yellow", "value": 1 }, { "color": "red", "value": 10 } ] }
+        }
+      },
+      "targets": [{ "expr": "sum(count_over_time({job=\"docker\"} |= \"error\" [15m]))", "legendFormat": "errores" }]
+    },
+
+    {
+      "type": "stat",
+      "title": "Logins últimos 15m",
+      "id": 2,
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
+      "datasource": { "type": "loki", "uid": "loki" },
+      "options": { "reduceOptions": { "calcs": ["sum"] }, "colorMode": "value", "graphMode": "area" },
+      "fieldConfig": { "defaults": { "thresholds": { "mode": "absolute", "steps": [ { "color": "blue", "value": 0 } ] } } },
+      "targets": [{ "expr": "sum(count_over_time({job=\"docker\", container_name=\"geodash_backend_dev\"} |= \"/api/auth/login\" [15m]))", "legendFormat": "logins" }]
+    },
+
+    {
+      "type": "stat",
+      "title": "Scores guardados últimos 15m",
+      "id": 3,
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
+      "datasource": { "type": "loki", "uid": "loki" },
+      "options": { "reduceOptions": { "calcs": ["sum"] }, "colorMode": "value", "graphMode": "area" },
+      "fieldConfig": { "defaults": { "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": 0 } ] } } },
+      "targets": [{ "expr": "sum(count_over_time({job=\"docker\"} |= \"/api/scores\" |= \"200\" [15m]))", "legendFormat": "scores" }]
+    },
+
+    {
+      "type": "stat",
+      "title": "Compras de skins últimas 15m",
+      "id": 4,
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+      "datasource": { "type": "loki", "uid": "loki" },
+      "options": { "reduceOptions": { "calcs": ["sum"] }, "colorMode": "value", "graphMode": "area" },
+      "fieldConfig": { "defaults": { "thresholds": { "mode": "absolute", "steps": [ { "color": "purple", "value": 0 } ] } } },
+      "targets": [{ "expr": "sum(count_over_time({job=\"docker\"} |= \"/api/shop/purchase\" |= \"200\" [15m]))", "legendFormat": "compras" }]
+    },
+
+    {
+      "type": "logs",
+      "title": "Logs del Backend — Todos",
+      "id": 5,
+      "gridPos": { "h": 10, "w": 24, "x": 0, "y": 4 },
+      "datasource": { "type": "loki", "uid": "loki" },
+      "options": {
+        "dedupStrategy": "none",
+        "enableLogDetails": true,
+        "prettifyLogMessage": false,
+        "showTime": true,
+        "showLabels": false,
+        "wrapLogMessage": true,
+        "sortOrder": "Descending"
+      },
+      "targets": [{ "expr": "{job=\"docker\", container_name=~\"geodash_backend.*\"}", "legendFormat": "" }]
+    },
+
+    {
+      "type": "logs",
+      "title": "Logs — Solo errores (cualquier contenedor)",
+      "id": 6,
+      "gridPos": { "h": 10, "w": 24, "x": 0, "y": 14 },
+      "datasource": { "type": "loki", "uid": "loki" },
+      "options": {
+        "dedupStrategy": "none",
+        "enableLogDetails": true,
+        "prettifyLogMessage": false,
+        "showTime": true,
+        "showLabels": true,
+        "wrapLogMessage": true,
+        "sortOrder": "Descending"
+      },
+      "targets": [{ "expr": "{job=\"docker\"} |= \"error\"", "legendFormat": "" }]
+    },
+
+    {
+      "type": "timeseries",
+      "title": "Volumen de logs por contenedor (líneas/min)",
+      "id": 7,
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 24 },
+      "datasource": { "type": "loki", "uid": "loki" },
+      "options": { "tooltip": { "mode": "multi" }, "legend": { "displayMode": "list", "placement": "right" } },
+      "fieldConfig": { "defaults": { "unit": "short", "custom": { "lineWidth": 2, "fillOpacity": 10 } } },
+      "targets": [
+        { "expr": "sum by (container_name) (rate({job=\"docker\"}[1m]))", "legendFormat": "{{container_name}}" }
+      ]
+    },
+
+    {
+      "type": "logs",
+      "title": "Logs del Worker (Kafka consumer)",
+      "id": 8,
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 32 },
+      "datasource": { "type": "loki", "uid": "loki" },
+      "options": {
+        "dedupStrategy": "none",
+        "enableLogDetails": true,
+        "showTime": true,
+        "sortOrder": "Descending"
+      },
+      "targets": [{ "expr": "{job=\"docker\", container_name=~\"geodash_worker.*\"}", "legendFormat": "" }]
+    }
+
+  ],
+  "refresh": "15s",
+  "schemaVersion": 38,
+  "tags": ["geodash", "logs", "loki"],
+  "time": { "from": "now-1h", "to": "now" },
+  "timepicker": {},
+  "timezone": "browser",
+  "title": "GeoDash — Logs",
+  "uid": "geodash-logs",
+  "version": 1
+}

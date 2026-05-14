@@ -1,0 +1,107 @@
+# =============================================================================
+#  GEODASH — docker-compose.dev1.yml
+#  Capa 1: DATOS
+#  Servicios: PostgreSQL + Redis + RustFS + Adminer
+#
+#  Levantar primero:
+#    docker compose -f docker-compose.dev1.yml up -d
+# =============================================================================
+
+networks:
+  geodash_net:
+    external: true   # Red creada manualmente antes de levantar cualquier compose
+                     # Comando: docker network create geodash_net
+
+volumes:
+  postgres_data_dev:
+  redis_data_dev:
+  rustfs_data_dev:
+
+services:
+
+  # ---------------------------------------------------------------------------
+  # POSTGRESQL — Base de datos relacional
+  # Guarda: usuarios, scores, skins, compras
+  # ---------------------------------------------------------------------------
+  db:
+    image: postgres:16-alpine
+    container_name: geodash_db_dev
+    environment:
+      - POSTGRES_DB=geodash
+      - POSTGRES_USER=geodash_user
+      - POSTGRES_PASSWORD=geodash_pass
+    ports:
+      - "5432:5432"
+    networks:
+      - geodash_net
+    volumes:
+      - postgres_data_dev:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U geodash_user -d geodash"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  # ---------------------------------------------------------------------------
+  # REDIS — Ranking en tiempo real
+  # Sorted Set: ZADD leaderboard <score> <username>
+  # ---------------------------------------------------------------------------
+  redis:
+    image: redis:7-alpine
+    container_name: geodash_redis_dev
+    command: redis-server --appendonly yes --maxmemory 128mb --maxmemory-policy allkeys-lru
+    ports:
+      - "6379:6379"
+    networks:
+      - geodash_net
+    volumes:
+      - redis_data_dev:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ---------------------------------------------------------------------------
+  # RUSTFS — Almacenamiento de objetos (compatible S3)
+  # Guarda: skins PNG del pixel editor
+  # Consola web: http://localhost:9001  (admin / password123)
+  # ---------------------------------------------------------------------------
+  rustfs:
+    image: rustfs/rustfs:latest
+    container_name: geodash_rustfs_dev
+    environment:
+      - RUSTFS_ROOT_USER=admin
+      - RUSTFS_ROOT_PASSWORD=password123
+      - RUSTFS_VOLUMES=/data
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    networks:
+      - geodash_net
+    volumes:
+      - rustfs_data_dev:/data
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # ADMINER — GUI visual para PostgreSQL
+  # Acceso: http://localhost:8080
+  # Servidor: db | BD: geodash | Usuario: geodash_user | Pass: geodash_pass
+  # ---------------------------------------------------------------------------
+  adminer:
+    image: adminer:4.8.1
+    container_name: geodash_adminer_dev
+    ports:
+      - "8080:8080"
+    networks:
+      - geodash_net
+    depends_on:
+      - db
+    environment:
+      - ADMINER_DEFAULT_SERVER=db
+      - ADMINER_DESIGN=flat
+    restart: unless-stopped

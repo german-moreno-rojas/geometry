@@ -1,0 +1,239 @@
+# =============================================================================
+#  GEODASH — docker-compose.dev.yml
+#  Entorno: DESARROLLO LOCAL
+#  Objetivo: ciclo de feedback rápido, hot-reload, Adminer expuesto
+#  Arrancar: docker-compose -f docker-compose.dev.yml up --build
+# =============================================================================
+#
+#  Diferencias clave vs staging/prod:
+#    - Una sola red (dev_net) → todos los servicios se ven entre sí
+#    - Sin réplicas de backend
+#    - Sin Kafka, Prometheus, Loki ni Grafana
+#    - Adminer expuesto en :8080
+#    - RustFS consola expuesta en :9001
+#    - Volúmenes de código montados (hot-reload con nodemon en backend)
+#    - Variables de entorno hardcodeadas (no se usa .env)
+#
+# =============================================================================
+
+networks:
+  dev_net:
+    driver: bridge
+
+volumes:
+  postgres_data_dev:
+  redis_data_dev:
+  rustfs_data_dev:
+
+services:
+
+  # ---------------------------------------------------------------------------
+  # NGINX — Reverse proxy / punto de entrada único
+  # Equivalente AWS: ALB (Application Load Balancer)
+  # ---------------------------------------------------------------------------
+  nginx:
+    image: nginx:1.25-alpine
+    container_name: geodash_nginx_dev
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.dev.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - frontend
+      - backend
+    networks:
+      - dev_net
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # FRONTEND — Archivos estáticos servidos por Nginx interno
+  # Por ahora: index.html + game.js + style.css
+  # En el futuro: añadir login.html, ranking.html, shop.html
+  # ---------------------------------------------------------------------------
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.dev
+    container_name: geodash_frontend_dev
+    environment:
+      - API_URL=http://nginx/api       # El frontend llama siempre via Nginx
+    expose:
+      - "80"
+    networks:
+      - dev_net
+    volumes:
+      - ./frontend:/usr/share/nginx/html:ro   # Hot-reload: edita y refresca el browser
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # BACKEND — Node.js + Express
+  # Maneja: auth (register/login), ranking (Redis ZSET), shop (RustFS)
+  # Equivalente AWS: EC2 / ECS
+  # ---------------------------------------------------------------------------
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.dev
+    container_name: geodash_backend_dev
+    environment:
+      # Postgres
+      - DB_HOST=db
+      - DB_PORT=5432
+      - DB_NAME=geodash
+      - DB_USER=geodash_user
+      - DB_PASSWORD=geodash_pass
+      # Redis
+      - REDIS_URL=redis://redis:6379
+      # JWT
+      - JWT_SECRET=dev_secret_no_usar_en_prod
+      - JWT_EXPIRES_IN=7d
+      # RustFS (compatible S3)
+      - RUSTFS_ENDPOINT=http://rustfs:9000
+      - RUSTFS_ACCESS_KEY=admin
+      - RUSTFS_SECRET_KEY=password123
+      - RUSTFS_BUCKET=geodash-assets
+      # App
+      - PORT=3000
+      - NODE_ENV=development
+    expose:
+      - "3000"
+    networks:
+      - dev_net
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./backend/src:/app/src          # Hot-reload con nodemon
+      - /app/node_modules               # Evita sobreescribir node_modules del contenedor
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # POSTGRESQL — Base de datos relacional
+  # Tablas iniciales: users, scores, skins, purchases
+  # Equivalente AWS: RDS PostgreSQL
+  # ---------------------------------------------------------------------------
+  db:
+    image: postgres:16-alpine
+    container_name: geodash_db_dev
+    environment:
+      - POSTGRES_DB=geodash
+      - POSTGRES_USER=geodash_user
+      - POSTGRES_PASSWORD=geodash_pass
+    ports:
+      - "5432:5432"          # Expuesto en dev para conectar con DBeaver, TablePlus, etc.
+    networks:
+      - dev_net
+    volumes:
+      - postgres_data_dev:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U geodash_user -d geodash"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  # ---------------------------------------------------------------------------
+  # REDIS — Ranking en tiempo real (Sorted Sets) + caché de sesiones
+  # Equivalente AWS: ElastiCache (Redis)
+  # Cómo funciona el ranking:
+  #   ZADD leaderboard <score> <username>   → insertar/actualizar score
+  #   ZREVRANGE leaderboard 0 9 WITHSCORES  → top 10
+  # ---------------------------------------------------------------------------
+  redis:
+    image: redis:7-alpine
+    container_name: geodash_redis_dev
+    command: redis-server --appendonly yes --maxmemory 128mb --maxmemory-policy allkeys-lru
+    ports:
+      - "6379:6379"          # Expuesto en dev para inspeccionar con redis-cli o RedisInsight
+    networks:
+      - dev_net
+    volumes:
+      - redis_data_dev:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ---------------------------------------------------------------------------
+  # RUSTFS — Almacenamiento de objetos (compatible S3)
+  # Guarda: skins PNG del pixel editor, assets del juego
+  # Equivalente AWS: S3
+  # Bucket a crear al iniciar: geodash-assets
+  # ---------------------------------------------------------------------------
+  rustfs:
+    image: rustfs/rustfs:latest
+    container_name: geodash_rustfs_dev
+    environment:
+      - RUSTFS_ROOT_USER=admin
+      - RUSTFS_ROOT_PASSWORD=password123
+      - RUSTFS_VOLUMES=/data
+    ports:
+      - "9000:9000"          # API S3
+      - "9001:9001"          # Consola web (admin / password123)
+    networks:
+      - dev_net
+    volumes:
+      - rustfs_data_dev:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+  # ---------------------------------------------------------------------------
+  # ADMINER — GUI para PostgreSQL (solo en dev)
+  # Acceso: http://localhost:8080
+  # Servidor: db | BD: geodash | Usuario: geodash_user | Pass: geodash_pass
+  # ---------------------------------------------------------------------------
+  adminer:
+    image: adminer:4.8.1
+    container_name: geodash_adminer_dev
+    ports:
+      - "8080:8080"
+    networks:
+      - dev_net
+    depends_on:
+      - db
+    environment:
+      - ADMINER_DEFAULT_SERVER=db
+      - ADMINER_DESIGN=flat
+    restart: unless-stopped
+
+# =============================================================================
+#  COMANDOS ÚTILES EN DEV
+# =============================================================================
+#
+#  Levantar todo:
+#    docker-compose -f docker-compose.dev.yml up --build
+#
+#  Ver logs del backend en vivo:
+#    docker-compose -f docker-compose.dev.yml logs -f backend
+#
+#  Abrir shell en el backend:
+#    docker exec -it geodash_backend_dev sh
+#
+#  Conectar a Redis:
+#    docker exec -it geodash_redis_dev redis-cli
+#    ZREVRANGE leaderboard 0 9 WITHSCORES   ← top 10
+#
+#  Reset completo (borra volúmenes y reconstruye):
+#    docker-compose -f docker-compose.dev.yml down -v --remove-orphans
+#    docker-compose -f docker-compose.dev.yml up --build
+#
+#  URLs:
+#    Juego:     http://localhost
+#    API:       http://localhost/api
+#    Adminer:   http://localhost:8080
+#    RustFS:    http://localhost:9001
+#    Redis:     localhost:6379
+#    Postgres:  localhost:5432
+#
+# =============================================================================

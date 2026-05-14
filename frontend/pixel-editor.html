@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Geometry Dash — Editor de Skins</title>
+  <link rel="stylesheet" href="style.css"/>
+  <style>
+    .editor-card {
+      width: 780px;
+      background: #0d0d0d;
+      border: 1px solid #222;
+      border-radius: 14px;
+      padding: 32px 36px;
+      box-shadow: 0 0 40px #bf00ff22;
+    }
+
+    .editor-title {
+      font-size: 20px;
+      font-weight: 900;
+      letter-spacing: 4px;
+      color: #fff;
+      text-align: center;
+      text-shadow: 0 0 14px #bf00ff;
+      margin-bottom: 4px;
+    }
+
+    .editor-subtitle {
+      font-size: 10px;
+      letter-spacing: 3px;
+      color: #ffffff44;
+      text-align: center;
+      margin-bottom: 6px;
+    }
+
+    .cost-bar {
+      text-align: center;
+      font-size: 12px;
+      color: #ffd700;
+      letter-spacing: 2px;
+      margin-bottom: 24px;
+    }
+
+    .cost-bar span {
+      color: #ffffff88;
+    }
+
+    /* ── Layout principal ── */
+    .editor-layout {
+      display: flex;
+      gap: 28px;
+      align-items: flex-start;
+      justify-content: center;
+    }
+
+    /* ── Lienzo 16x16 ── */
+    .canvas-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+
+    #pixel-canvas {
+      cursor: crosshair;
+      border: 1px solid #333;
+      border-radius: 4px;
+      image-rendering: pixelated;
+    }
+
+    .canvas-label {
+      font-size: 9px;
+      letter-spacing: 2px;
+      color: #555;
+    }
+
+    /* ── Panel derecho ── */
+    .editor-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      min-width: 220px;
+    }
+
+    /* ── Herramientas ── */
+    .panel-section-title {
+      font-size: 9px;
+      letter-spacing: 2px;
+      color: #555;
+      margin-bottom: 8px;
+    }
+
+    .tools-row {
+      display: flex;
+      gap: 8px;
+    }
+
+    .tool-btn {
+      flex: 1;
+      padding: 8px 6px;
+      background: #111;
+      border: 1px solid #333;
+      border-radius: 6px;
+      color: #888;
+      font-family: 'Orbitron', sans-serif;
+      font-size: 9px;
+      letter-spacing: 1px;
+      cursor: pointer;
+      text-align: center;
+      transition: border-color 0.15s, color 0.15s;
+    }
+
+    .tool-btn.active {
+      border-color: #bf00ff;
+      color: #bf00ff;
+      box-shadow: 0 0 8px #bf00ff44;
+    }
+
+    .tool-btn:hover { border-color: #bf00ff88; color: #bf00ffaa; }
+
+    /* ── Paleta de colores ── */
+    .palette-grid {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 5px;
+    }
+
+    .palette-color {
+      width: 100%;
+      aspect-ratio: 1;
+      border-radius: 4px;
+      cursor: pointer;
+      border: 2px solid transparent;
+      transition: transform 0.1s, border-color 0.1s;
+    }
+
+    .palette-color:hover { transform: scale(1.15); }
+    .palette-color.selected { border-color: #fff; box-shadow: 0 0 6px #ffffff88; }
+
+    /* Color personalizado */
+    .custom-color-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 4px;
+    }
+
+    .custom-color-wrap label {
+      font-size: 9px;
+      letter-spacing: 1px;
+      color: #555;
+    }
+
+    #custom-color {
+      width: 36px;
+      height: 28px;
+      border: 1px solid #333;
+      border-radius: 4px;
+      cursor: pointer;
+      padding: 0;
+      background: none;
+    }
+
+    /* ── Preview ── */
+    .preview-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+
+    #preview-canvas {
+      border: 1px solid #333;
+      border-radius: 6px;
+      image-rendering: pixelated;
+    }
+
+    .preview-label {
+      font-size: 9px;
+      letter-spacing: 2px;
+      color: #555;
+    }
+
+    /* ── Nombre de la skin ── */
+    .skin-name-wrap input {
+      width: 100%;
+      padding: 8px 12px;
+      background: #111;
+      border: 1px solid #333;
+      border-radius: 6px;
+      color: #fff;
+      font-family: 'Orbitron', sans-serif;
+      font-size: 11px;
+      outline: none;
+      box-sizing: border-box;
+      transition: border-color 0.2s;
+    }
+
+    .skin-name-wrap input:focus { border-color: #bf00ff; }
+
+    /* ── Botones acción ── */
+    .action-row {
+      display: flex;
+      gap: 10px;
+    }
+
+    .btn-clear {
+      flex: 1;
+      padding: 10px;
+      background: transparent;
+      border: 1px solid #333;
+      border-radius: 8px;
+      color: #666;
+      font-family: 'Orbitron', sans-serif;
+      font-size: 10px;
+      letter-spacing: 2px;
+      cursor: pointer;
+      transition: border-color 0.2s;
+    }
+
+    .btn-clear:hover { border-color: #555; color: #888; }
+
+    .btn-save {
+      flex: 2;
+      padding: 10px;
+      background: transparent;
+      border: 2px solid #bf00ff;
+      border-radius: 8px;
+      color: #bf00ff;
+      font-family: 'Orbitron', sans-serif;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 2px;
+      cursor: pointer;
+      transition: background 0.2s, box-shadow 0.2s;
+    }
+
+    .btn-save:hover {
+      background: #bf00ff22;
+      box-shadow: 0 0 16px #bf00ff44;
+    }
+
+    .btn-save:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    /* ── Botón volver ── */
+    .btn-back {
+      display: block;
+      width: 100%;
+      margin-top: 20px;
+      padding: 10px;
+      background: transparent;
+      border: 1px solid #bf00ff44;
+      border-radius: 8px;
+      color: #bf00ff88;
+      font-family: 'Orbitron', sans-serif;
+      font-size: 10px;
+      letter-spacing: 2px;
+      cursor: pointer;
+      transition: border-color 0.2s;
+    }
+
+    .btn-back:hover { border-color: #bf00ff; color: #bf00ff; }
+
+    /* ── Toast ── */
+    #editor-toast {
+      position: fixed;
+      bottom: 30px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 12px 24px;
+      border-radius: 8px;
+      font-size: 11px;
+      letter-spacing: 2px;
+      display: none;
+      z-index: 100;
+    }
+
+    #editor-toast.success {
+      display: block;
+      background: #002a00;
+      border: 1px solid #39ff14;
+      color: #39ff14;
+    }
+
+    #editor-toast.error {
+      display: block;
+      background: #2a0000;
+      border: 1px solid #ff2d75;
+      color: #ff2d75;
+    }
+
+    #editor-toast.info {
+      display: block;
+      background: #00001a;
+      border: 1px solid #bf00ff;
+      color: #bf00ff;
+    }
+  </style>
+</head>
+<body>
+
+<div class="editor-card">
+
+  <div class="editor-title">🎨 EDITOR DE SKINS</div>
+  <div class="editor-subtitle">DISEÑA TU CUBO — 16×16 PÍXELES</div>
+  <div class="cost-bar">
+    Costo: <strong>1000 ★</strong> &nbsp;|&nbsp;
+    Tus monedas: <span id="user-coins-display">—</span> ★
+  </div>
+
+  <div class="editor-layout">
+
+    <!-- Lienzo principal -->
+    <div class="canvas-wrap">
+      <canvas id="pixel-canvas" width="320" height="320"></canvas>
+      <div class="canvas-label">LIENZO 16×16</div>
+    </div>
+
+    <!-- Panel de herramientas -->
+    <div class="editor-panel">
+
+      <!-- Herramientas -->
+      <div>
+        <div class="panel-section-title">HERRAMIENTA</div>
+        <div class="tools-row">
+          <div class="tool-btn active" id="tool-draw"   onclick="setTool('draw')">✏️ DIBUJAR</div>
+          <div class="tool-btn"        id="tool-erase"  onclick="setTool('erase')">🧹 BORRAR</div>
+          <div class="tool-btn"        id="tool-fill"   onclick="setTool('fill')">🪣 RELLENAR</div>
+        </div>
+      </div>
+
+      <!-- Paleta -->
+      <div>
+        <div class="panel-section-title">PALETA</div>
+        <div class="palette-grid" id="palette-grid"></div>
+        <div class="custom-color-wrap">
+          <label>COLOR CUSTOM</label>
+          <input type="color" id="custom-color" value="#ff2d75"/>
+        </div>
+      </div>
+
+      <!-- Preview del cubo -->
+      <div class="preview-wrap">
+        <div class="panel-section-title">VISTA PREVIA</div>
+        <canvas id="preview-canvas" width="56" height="56"></canvas>
+        <div class="preview-label">TAMAÑO REAL</div>
+      </div>
+
+      <!-- Nombre -->
+      <div class="skin-name-wrap">
+        <div class="panel-section-title">NOMBRE DE TU SKIN</div>
+        <input type="text" id="skin-name" placeholder="Mi Skin Épica" maxlength="30"/>
+      </div>
+
+      <!-- Acciones -->
+      <div class="action-row">
+        <button class="btn-clear" onclick="clearCanvas()">🗑️ LIMPIAR</button>
+        <button class="btn-save" id="btn-save" onclick="saveSkin()">💾 GUARDAR (1000★)</button>
+      </div>
+
+    </div>
+  </div>
+
+  <button class="btn-back" onclick="window.location.href='shop.html'">← VOLVER A LA TIENDA</button>
+
+</div>
+
+<div id="editor-toast"></div>
+
+<script src="pixel-editor.js"></script>
+</body>
+</html>
