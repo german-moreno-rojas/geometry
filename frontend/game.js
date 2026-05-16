@@ -1,5 +1,3 @@
-//frontend/game.js
-
 const canvas = document.getElementById("game");
 const ctx    = canvas.getContext("2d");
 
@@ -45,8 +43,9 @@ function saveScore(levelNum, pct, coins) {
   }).catch(function() { /* silencioso — el juego no se interrumpe */ });
 }
 
-// Color de skin activa del jugador (se aplica al cubo en lugar del color del tema)
+// Color e imagen de skin activa del jugador
 var activeSkinColor = null;
+var activeSkinImage = null;  // HTMLImageElement si es skin custom de pixel art
 
 // Carga el progreso guardado del usuario desde el backend
 function loadProgressFromServer() {
@@ -69,10 +68,9 @@ function loadProgressFromServer() {
   .then(function(res) { return res.json(); })
   .then(function(skin) {
     if (!skin) return;
-    // Guardar en localStorage para acceso rápido
     localStorage.setItem('equippedSkin',   skin.name);
     localStorage.setItem('equippedSkinId', skin.id);
-    // Mapa de colores por nombre de skin
+
     var SKIN_COLORS = {
       'Cubo Neon':   '#ff2d75',
       'Cubo Fuego':  '#ff6600',
@@ -80,7 +78,17 @@ function loadProgressFromServer() {
       'Nave Oscura': '#bf00ff',
       'Cubo Arco':   '#ffd700'
     };
-    activeSkinColor = SKIN_COLORS[skin.name] || null;
+
+    if (skin.image_url) {
+      // Skin custom de pixel art — cargar la imagen
+      activeSkinImage = new Image();
+      activeSkinImage.src = skin.image_url;
+      activeSkinColor = null;
+    } else {
+      // Skin predefinida — usar color
+      activeSkinColor = SKIN_COLORS[skin.name] || null;
+      activeSkinImage = null;
+    }
   })
   .catch(function() {});
 
@@ -955,14 +963,27 @@ function drawObstaclesNormal(theme) {
 }
 
 function drawPlayerNormal(theme) {
-  // Usar el color de la skin activa si está definido, si no el color del tema
   var playerColor = activeSkinColor || theme.player;
-  ctx.save(); ctx.translate(player.x+TILE/2, player.y+TILE/2); ctx.rotate(player.rotation);
-  ctx.shadowColor = playerColor; ctx.shadowBlur = 20;
-  ctx.fillStyle = playerColor; ctx.fillRect(-TILE/2,-TILE/2,TILE,TILE);
-  ctx.fillStyle = "#ffffff22"; ctx.fillRect(-TILE/2+4,-TILE/2+4,TILE-8,TILE-8);
-  ctx.fillStyle = playerColor; ctx.fillRect(-TILE/2+8,-TILE/2+8,TILE-16,TILE-16);
-  ctx.strokeStyle = "#ffffffaa"; ctx.lineWidth = 1.5; ctx.strokeRect(-TILE/2,-TILE/2,TILE,TILE);
+  ctx.save();
+  ctx.translate(player.x + TILE/2, player.y + TILE/2);
+  ctx.rotate(player.rotation);
+  ctx.shadowColor = playerColor;
+  ctx.shadowBlur  = 20;
+
+  if (activeSkinImage && activeSkinImage.complete && activeSkinImage.naturalWidth > 0) {
+    // Dibujar la imagen pixel art del cubo custom (16x16 escalada a TILE x TILE)
+    ctx.imageSmoothingEnabled = false;  // mantener estilo pixelado
+    ctx.drawImage(activeSkinImage, -TILE/2, -TILE/2, TILE, TILE);
+  } else {
+    // Dibujar cubo con color
+    ctx.fillStyle = playerColor; ctx.fillRect(-TILE/2,-TILE/2,TILE,TILE);
+    ctx.fillStyle = "#ffffff22"; ctx.fillRect(-TILE/2+4,-TILE/2+4,TILE-8,TILE-8);
+    ctx.fillStyle = playerColor; ctx.fillRect(-TILE/2+8,-TILE/2+8,TILE-16,TILE-16);
+  }
+
+  ctx.strokeStyle = "#ffffffaa";
+  ctx.lineWidth   = 1.5;
+  ctx.strokeRect(-TILE/2, -TILE/2, TILE, TILE);
   ctx.restore();
 }
 

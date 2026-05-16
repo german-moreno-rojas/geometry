@@ -1,11 +1,7 @@
-# prometheus/prometheus.yml
-# Prometheus recolecta métricas de estos targets cada 15s
-
 global:
   scrape_interval:     15s
   evaluation_interval: 15s
 
-# Reglas de alertas (solo prod)
 rule_files:
   - "alerts.yml"
 
@@ -17,28 +13,22 @@ alerting:
 scrape_configs:
 
   # Backend Node.js — expone /metrics con prom-client
-  # Métricas: requests HTTP, latencia, errores, usuarios activos
   - job_name: "geodash-backend"
     static_configs:
       - targets: ["backend:3000"]
     metrics_path: /metrics
 
-  # Redis — vía redis_exporter (añadir si quieres en el futuro)
-  # - job_name: "redis"
-  #   static_configs:
-  #     - targets: ["redis-exporter:9121"]
-
-  # Node Exporter — métricas del host (solo prod)
+  # Node Exporter — métricas del host
   - job_name: "node"
     static_configs:
       - targets: ["node_exporter:9100"]
 
-  # cAdvisor — métricas de contenedores (solo prod)
+  # cAdvisor — métricas de contenedores Docker
   - job_name: "cadvisor"
     static_configs:
       - targets: ["cadvisor:8080"]
 
-  # Nginx — vía nginx-prometheus-exporter (opcional)
-  # - job_name: "nginx"
-  #   static_configs:
-  #     - targets: ["nginx-exporter:9113"]
+  # Prometheus mismo
+  - job_name: "prometheus"
+    static_configs:
+      - targets: ["localhost:9090"]

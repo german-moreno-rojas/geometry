@@ -1,115 +1,37 @@
 # prometheus/alertmanager.yml
-# Alertmanager recibe las alertas de Prometheus y decide cómo notificarlas.
-#
-# Flujo:
-#   Prometheus detecta condición → envía alerta a Alertmanager
-#   Alertmanager agrupa, deduplica y envía a los receivers configurados
-#
-# Para que funcione con Slack necesitas:
-#   1. Ir a https://api.slack.com/apps → Create New App → Incoming Webhooks
-#   2. Activar Incoming Webhooks y crear uno para tu canal
-#   3. Reemplazar TU_WEBHOOK_URL_AQUI con la URL que te dan
-#
-# Para email necesitas una cuenta SMTP (Gmail, SendGrid, etc.)
+# Configuración mínima funcional — sin Slack ni email
+# Las alertas se procesan pero no se envían a ningún destino externo
+# Para activar Slack: reemplaza TU_WEBHOOK_URL con la URL real
 
 global:
-  # Si una alerta se resuelve, Alertmanager lo notifica también
   resolve_timeout: 5m
 
-  # Configuración SMTP global (si usas email)
-  # smtp_smarthost: 'smtp.gmail.com:587'
-  # smtp_from: 'alertmanager@geodash.com'
-  # smtp_auth_username: 'tu@gmail.com'
-  # smtp_auth_password: 'tu_app_password_de_gmail'
-
-# ── Enrutamiento ────────────────────────────────────────────────────────────
 route:
-  # Agrupar alertas del mismo tipo para evitar spam
-  # Si hay 5 alertas BackendDown al mismo tiempo → llega 1 sola notificación
-  group_by: ['alertname', 'severity']
+  group_by: ['alertname']
+  group_wait:      30s
+  group_interval:  5m
+  repeat_interval: 12h
+  receiver: 'null-receiver'
 
-  # Cuánto esperar antes de enviar la primera notificación de un grupo nuevo
-  group_wait: 30s
-
-  # Cuánto esperar antes de enviar notificaciones de nuevas alertas al mismo grupo
-  group_interval: 5m
-
-  # Cuánto esperar antes de reenviar una alerta que ya notificaste y sigue activa
-  repeat_interval: 4h
-
-  # Receiver por defecto para todo
-  receiver: 'slack-geodash'
-
-  # Rutas específicas por severidad
   routes:
-    # Las alertas críticas también van a una ruta de urgencia
     - match:
         severity: critical
-      receiver: 'slack-geodash-critical'
-      repeat_interval: 1h    # Repetir cada hora si no se resuelve
-
+      receiver: 'null-receiver'
     - match:
         severity: warning
-      receiver: 'slack-geodash'
-      repeat_interval: 4h
+      receiver: 'null-receiver'
 
-# ── Receivers ───────────────────────────────────────────────────────────────
+# Receiver vacío — solo para que Alertmanager arranque sin errores
+# Cuando tengas un webhook de Slack, cámbialo por:
+#   slack_configs:
+#     - api_url: 'https://hooks.slack.com/services/...'
+#       channel: '#geodash-alerts'
 receivers:
+  - name: 'null-receiver'
 
-  # Slack — canal general de alertas
-  - name: 'slack-geodash'
-    slack_configs:
-      - api_url: 'TU_WEBHOOK_URL_AQUI'
-        channel: '#geodash-alerts'
-        send_resolved: true   # Notificar también cuando la alerta se resuelve
-        title: |
-          [{{ .Status | toUpper }}{{ if eq .Status "firing" }} :fire:{{ else }} :white_check_mark:{{ end }}]
-          {{ .CommonLabels.alertname }}
-        text: |
-          {{ range .Alerts }}
-          *Descripción:* {{ .Annotations.description }}
-          *Severidad:* {{ .Labels.severity }}
-          *Inicio:* {{ .StartsAt | since }}
-          {{ end }}
-        # Color rojo para firing, verde para resolved
-        color: '{{ if eq .Status "firing" }}danger{{ else }}good{{ end }}'
-
-  # Slack — canal separado para críticos (puedes @mencionar al equipo)
-  - name: 'slack-geodash-critical'
-    slack_configs:
-      - api_url: 'TU_WEBHOOK_URL_AQUI'
-        channel: '#geodash-critical'
-        send_resolved: true
-        title: ':rotating_light: CRÍTICO: {{ .CommonLabels.alertname }}'
-        text: |
-          {{ range .Alerts }}
-          {{ .Annotations.description }}
-          {{ end }}
-        color: 'danger'
-
-  # Email (descomenta y configura smtp_* en global para usarlo)
-  # - name: 'email-geodash'
-  #   email_configs:
-  #     - to: 'tu@email.com'
-  #       send_resolved: true
-  #       html: |
-  #         <h2>{{ .CommonLabels.alertname }}</h2>
-  #         {{ range .Alerts }}
-  #         <p>{{ .Annotations.description }}</p>
-  #         {{ end }}
-
-# ── Inhibición ──────────────────────────────────────────────────────────────
-# Si BackendDown está activo, inhibir HighLatency y HighErrorRate
-# (si el backend está caído, obvio que hay errores — no hace falta spam)
 inhibit_rules:
   - source_match:
       alertname: BackendDown
     target_match_re:
       alertname: '(HighAPILatency|HighErrorRate)'
-    equal: ['instance']
-
-  - source_match:
-      alertname: PostgresDown
-    target_match_re:
-      alertname: '.*'
     equal: ['instance']

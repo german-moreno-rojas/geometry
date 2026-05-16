@@ -1,17 +1,15 @@
 // frontend/shop.js
-// Carga las skins desde /api/shop/skins, permite comprar y equipar
 
 const API      = '/api';
 const TOKEN    = localStorage.getItem('token');
 const USERNAME = localStorage.getItem('username') || '';
 
-// Si no hay sesión, redirigir a login
 if (!TOKEN) window.location.href = 'login.html';
 
-// Skin actualmente equipada (guardada en localStorage)
-let equippedSkin = localStorage.getItem('equippedSkin') || 'Cubo Neon';
+let equippedSkin   = localStorage.getItem('equippedSkin')   || 'Cubo Neon';
+let equippedSkinId = localStorage.getItem('equippedSkinId') || '1';
 
-// Emojis de preview por nombre de skin
+// Emojis y colores para skins predefinidas
 const SKIN_ICONS = {
   'Cubo Neon':   '🟪',
   'Cubo Fuego':  '🟥',
@@ -28,35 +26,30 @@ const SKIN_COLORS = {
   'Cubo Arco':   '#ffd700'
 };
 
-// ─── Mostrar toast ─────────────────────────────────────────────────────────
+// ─── Toast ─────────────────────────────────────────────────────────────────
 function showToast(msg, type) {
-  const toast = document.getElementById('shop-toast');
+  const toast       = document.getElementById('shop-toast');
   toast.textContent = msg;
   toast.className   = type;
-  setTimeout(() => { toast.className = ''; }, 2500);
+  setTimeout(function() { toast.className = ''; }, 2500);
 }
 
 // ─── Cargar tienda ─────────────────────────────────────────────────────────
 async function loadShop() {
   try {
-    // Cargar skins disponibles y skins del usuario en paralelo
-    const [skinsRes, mySkinsRes] = await Promise.all([
-      fetch(API + '/shop/skins'),
-      fetch(API + '/shop/my-skins', {
-        headers: { 'Authorization': 'Bearer ' + TOKEN }
-      })
-    ]);
+    // /api/shop/skins ya devuelve el campo "owned" y filtra las skins custom
+    // de otros usuarios — solo muestra predefinidas + las propias del usuario
+    const skinsRes = await fetch(API + '/shop/skins', {
+      headers: { 'Authorization': 'Bearer ' + TOKEN }
+    });
 
     const allSkins = await skinsRes.json();
-    const mySkins  = mySkinsRes.ok ? await mySkinsRes.json() : [];
+    // El campo owned viene directo del backend
+    const ownedIds = new Set(
+      allSkins.filter(function(s) { return s.owned; }).map(function(s) { return s.id; })
+    );
 
-    // IDs de skins que ya posee el usuario
-    const ownedIds = new Set(mySkins.map(s => s.id));
-
-    // Cargar monedas del usuario
     loadCoins();
-
-    // Renderizar grid
     renderGrid(allSkins, ownedIds);
 
   } catch (err) {
@@ -65,7 +58,7 @@ async function loadShop() {
   }
 }
 
-// ─── Cargar monedas del usuario ────────────────────────────────────────────
+// ─── Cargar monedas ────────────────────────────────────────────────────────
 async function loadCoins() {
   try {
     const res  = await fetch(API + '/user/coins', {
@@ -77,48 +70,45 @@ async function loadCoins() {
   } catch { /* silencioso */ }
 }
 
-// ─── Renderizar tarjetas de skins ──────────────────────────────────────────
+// ─── Renderizar tarjetas ───────────────────────────────────────────────────
 function renderGrid(skins, ownedIds) {
   const grid = document.getElementById('skins-grid');
 
-  grid.innerHTML = skins.map(skin => {
+  grid.innerHTML = skins.map(function(skin) {
     const owned    = ownedIds.has(skin.id) || skin.is_default;
-    const equipped = equippedSkin === skin.name;
-    const color    = SKIN_COLORS[skin.name] || '#ffffff';
-    const icon     = SKIN_ICONS[skin.name]  || '⬜';
+    const equipped = String(skin.id) === String(equippedSkinId);
+    const isCustom = !!skin.image_url;  // tiene imagen → es skin custom de pixel art
+    const color    = SKIN_COLORS[skin.name] || '#bf00ff';
+    const icon     = SKIN_ICONS[skin.name]  || '🎨';
 
-    return `
-      <div class="skin-card ${owned ? 'owned' : ''} ${skin.is_default ? 'default-skin' : ''}"
-           id="card-${skin.id}">
+    // Preview: si tiene imagen PNG la muestra, si no usa emoji
+    const previewContent = skin.image_url
+      ? '<img src="' + skin.image_url + '" alt="' + skin.name + '" onerror="this.style.display=\'none\';this.parentNode.textContent=\'🎨\'">'
+      : icon;
 
-        ${owned ? '<div class="badge-owned">✓ TUYA</div>' : ''}
+    const previewBg = isCustom
+      ? 'background:#1a001a; border:1px solid #bf00ff44;'
+      : 'background:' + color + '22; border:1px solid ' + color + '44;';
 
-        <div class="skin-preview" style="background:${color}22; border: 1px solid ${color}44;">
-          ${icon}
-        </div>
+    const cardClass   = 'skin-card' + (owned ? ' owned' : '') + (isCustom ? ' custom-skin' : '');
+    const priceLabel  = skin.price === 0
+      ? '<span class="skin-price free">GRATIS</span>'
+      : '<span class="skin-price' + (isCustom ? ' custom-price' : '') + '">★ ' + skin.price + '</span>';
 
-        <div class="skin-name" style="color:${color}">${skin.name}</div>
-        <div class="skin-desc">${skin.description || ''}</div>
+    const actionBtn = owned
+      ? '<button class="btn-equip ' + (equipped ? 'equipped' : '') + '" id="equip-' + skin.id + '" onclick="equipSkin(' + skin.id + ', \'' + skin.name + '\')">' +
+        (equipped ? '✓ EQUIPADA' : 'EQUIPAR') + '</button>'
+      : '<button class="btn-buy" id="buy-' + skin.id + '" onclick="buySkin(' + skin.id + ', ' + skin.price + ', \'' + skin.name + '\')">COMPRAR</button>';
 
-        <div class="skin-price ${skin.price === 0 ? 'free' : ''}">
-          ${skin.price === 0 ? 'GRATIS' : '★ ' + skin.price}
-        </div>
-
-        ${owned
-          ? `<button
-               class="btn-equip ${equipped ? 'equipped' : ''}"
-               id="equip-${skin.id}"
-               onclick="equipSkin(${skin.id}, '${skin.name}')">
-               ${equipped ? '✓ EQUIPADA' : 'EQUIPAR'}
-             </button>`
-          : `<button
-               class="btn-buy"
-               id="buy-${skin.id}"
-               onclick="buySkin(${skin.id}, ${skin.price}, '${skin.name}')">
-               COMPRAR
-             </button>`
-        }
-      </div>`;
+    return '<div class="' + cardClass + '">' +
+      (owned   ? '<div class="badge-owned">✓ TUYA</div>'   : '') +
+      (isCustom ? '<div class="badge-custom">PIXEL ART</div>' : '') +
+      '<div class="skin-preview" style="' + previewBg + '">' + previewContent + '</div>' +
+      '<div class="skin-name" style="color:' + (isCustom ? '#bf00ff' : color) + '">' + skin.name + '</div>' +
+      '<div class="skin-desc">' + (skin.description || '') + '</div>' +
+      priceLabel +
+      actionBtn +
+      '</div>';
   }).join('');
 }
 
@@ -147,7 +137,6 @@ async function buySkin(skinId, price, skinName) {
     }
 
     showToast('¡' + skinName + ' comprada!', 'success');
-    // Recargar la tienda para reflejar el cambio
     setTimeout(loadShop, 800);
 
   } catch {
@@ -159,25 +148,26 @@ async function buySkin(skinId, price, skinName) {
 
 // ─── Equipar skin ──────────────────────────────────────────────────────────
 async function equipSkin(skinId, skinName) {
-  // Desmarcar la anterior
+  // Desmarcar anterior
   const prevBtn = document.querySelector('.btn-equip.equipped');
   if (prevBtn) {
     prevBtn.classList.remove('equipped');
     prevBtn.textContent = 'EQUIPAR';
   }
 
-  // Marcar la nueva visualmente
+  // Marcar nueva
   const newBtn = document.getElementById('equip-' + skinId);
   if (newBtn) {
     newBtn.classList.add('equipped');
     newBtn.textContent = '✓ EQUIPADA';
   }
 
-  equippedSkin = skinName;
-  localStorage.setItem('equippedSkin', skinName);
+  equippedSkin   = skinName;
+  equippedSkinId = String(skinId);
+  localStorage.setItem('equippedSkin',   skinName);
   localStorage.setItem('equippedSkinId', skinId);
 
-  // Guardar en el backend (tabla user_active_skin)
+  // Guardar en backend
   try {
     await fetch(API + '/shop/equip-skin', {
       method:  'PUT',
